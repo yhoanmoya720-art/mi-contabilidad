@@ -712,13 +712,10 @@ const metaB = b => b.resto ? (repartir(S.meta.mensual)[b.id] || 0) : (b.monto ||
 // Llena los bolsillos solos con el dinero de las cuentas, en el orden de la lista:
 // 1) los que tienen cuenta toman de esa cuenta, 2) los que no tienen cuenta toman de lo que quede, 3) "lo que sobra" se queda con el resto
 function llenarBolsillos(){
-  const resto = {}; S.cuentas.forEach(c => resto[c.id] = Math.max(0, saldoCuenta(c.id)));
-  const deCuenta = n => S.cuentas.find(c => c.nombre.trim().toLowerCase() === String(n||'').trim().toLowerCase());
+  // En cascada: todo el dinero de las cuentas llena el 1.º hasta su meta, luego el 2.º, y así; "lo que sobra" va de último
+  let libre = S.cuentas.reduce((a,c) => a + Math.max(0, saldoCuenta(c.id)), 0);
   const lleno = {};
-  S.bolsillos.forEach(b => { lleno[b.id] = 0; const c = deCuenta(b.cuenta);
-    if (c && !b.resto) { const v = Math.min(metaB(b), resto[c.id]); lleno[b.id] = v; resto[c.id] -= v; } });
-  let libre = Object.values(resto).reduce((a,v)=>a+v,0);
-  S.bolsillos.forEach(b => { if (!b.resto && !deCuenta(b.cuenta)) { const v = Math.min(metaB(b), libre); lleno[b.id] = v; libre -= v; } });
+  S.bolsillos.forEach(b => { lleno[b.id] = 0; if (!b.resto) { const v = Math.min(metaB(b), libre); lleno[b.id] = v; libre -= v; } });
   const sobra = S.bolsillos.find(b => b.resto);
   if (sobra) { lleno[sobra.id] = libre; libre = 0; }
   return {lleno, libre};
@@ -739,8 +736,9 @@ function vBolsillos(){
     <div class="sub"><span>🎯 Metas ${fmt(metas)}</span><span>${falta ? 'Faltan ' + fmt(falta) : '✅ Todo lleno'}</span><span>${llenos} de ${S.bolsillos.length} llenos</span></div>
     <div class="prog"><div style="width:${metas ? Math.min(100, Math.round(tot/metas*100)) : 0}%"></div></div>
   </div>
-  <div class="bols">${S.bolsillos.map(b=>{ const v = val(b), e = estadoB(b, v), m = metaB(b); return `<div class="bol ${e.cls==='ok'?'lleno':''}">
-      <div class="bt"><div class="bi">${esc(b.icono)}</div><div style="flex:1"><div class="bn">${esc(b.nombre)}</div><div class="bc">${b.resto ? 'Se queda con lo que sobra' : b.cuenta ? 'Se llena desde ' + esc(b.cuenta) : 'Se llena desde cualquier cuenta'}</div></div>
+  <div class="bols">${S.bolsillos.map((b,i)=>{ const v = val(b), e = estadoB(b, v), m = metaB(b); return `<div class="bol ${e.cls==='ok'?'lleno':''}">
+      <div class="bt"><div class="bi">${esc(b.icono)}</div><div style="flex:1"><div class="bn">${esc(b.nombre)}</div><div class="bc">${b.resto ? 'Último: se queda con lo que sobra' : (i+1) + '.º en llenarse'}${b.cuenta ? ' · ' + esc(b.cuenta) : ''}</div></div>
+        <button class="icon" title="Subir" onclick="ordenBol('${b.id}',-1)">▲</button><button class="icon" title="Bajar" onclick="ordenBol('${b.id}',1)">▼</button>
         <button class="icon" title="Editar" onclick="editarBol('${b.id}')">✏️</button></div>
       ${b.para ? `<div class="para">📝 <b>Para:</b> ${esc(b.para)}</div>` : ''}
       <div class="bs">${fmt(v)} <small>${m ? 'de ' + fmt(m) : ''}</small></div>
@@ -749,7 +747,12 @@ function vBolsillos(){
     </div>`; }).join('')}
     <button class="bol" style="border:2px dashed var(--card3);background:transparent;box-shadow:none;align-items:center;justify-content:center;cursor:pointer;min-height:160px;font-family:inherit;color:var(--pri);font-weight:600;font-size:15px" onclick="nuevoBol()">➕ Nuevo bolsillo</button>
   </div>
-  <p class="tip">💡 Se llenan <b>solos</b> con el dinero de tus cuentas, en orden de arriba hacia abajo. ${LB.libre ? 'Dinero libre sin bolsillo: <b>' + fmt(LB.libre) + '</b>.' : ''} Ajusta tus saldos en Inicio → ✏️ Ajustar.</p>`;
+  <p class="tip">💡 Se llenan <b>solos y en orden</b>: hasta que uno no está lleno, no empieza el siguiente. Usa ▲▼ para cambiar el orden. ${LB.libre ? 'Dinero libre sin bolsillo: <b>' + fmt(LB.libre) + '</b>.' : ''} Ajusta tus saldos en Inicio → ✏️ Ajustar.</p>`;
+}
+function ordenBol(id, d){
+  const i = S.bolsillos.findIndex(b=>b.id===id), j = i + d;
+  if (i < 0 || j < 0 || j >= S.bolsillos.length) return;
+  [S.bolsillos[i], S.bolsillos[j]] = [S.bolsillos[j], S.bolsillos[i]]; save(); render();
 }
 function editarBol(id){
   const b = S.bolsillos.find(x=>x.id===id); if (!b) return;
@@ -759,7 +762,7 @@ function editarBol(id){
       <label>Nombre<input id="gN" value="${esc(b.nombre)}"></label></div>
     <div class="form" style="grid-template-columns:1fr 1fr;margin-top:10px">
       <label>Meta ($)<input id="gM" ${NUM} value="${verMonto(b.resto ? 0 : b.monto)}" placeholder="${b.resto ? 'Lo que sobra' : '0'}"></label>
-      <label>Se llena desde<select id="gC"><option value="">Cualquier cuenta</option>${S.cuentas.map(c=>`<option value="${esc(c.nombre)}" ${String(b.cuenta||'').toLowerCase()===c.nombre.toLowerCase()?'selected':''}>${esc(c.icono)} ${esc(c.nombre)}</option>`).join('')}</select></label></div>
+      <label>Lo guardo en<select id="gC"><option value="">Cualquier cuenta</option>${S.cuentas.map(c=>`<option value="${esc(c.nombre)}" ${String(b.cuenta||'').toLowerCase()===c.nombre.toLowerCase()?'selected':''}>${esc(c.icono)} ${esc(c.nombre)}</option>`).join('')}</select></label></div>
     <label style="margin-top:10px">📝 ¿Para qué es? (recordatorio)<input id="gP" value="${esc(b.para)}" placeholder="Ej: pagar el arriendo del mes"></label>
     <label class="pill" style="flex-direction:row;align-items:center;gap:8px;margin-top:12px;font-weight:500"><input type="checkbox" id="gR" ${b.resto?'checked':''} style="width:auto">Se llena con lo que sobre de la meta mensual</label>
     <div class="mbtns"><button class="btn big" onclick="guardarBolEd('${id}')">Guardar</button>
