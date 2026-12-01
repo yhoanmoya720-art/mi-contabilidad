@@ -155,6 +155,7 @@ td.r,th.r{text-align:right}
 .mbtns{display:grid;gap:8px;margin-top:14px}
 .chip.ok{background:rgba(52,199,89,.14);color:var(--in)}
 .bar2.ok div{background:var(--in)}.bar2.warn div{background:var(--warn)}.bar2.mut div{background:var(--card3)}
+.bar2{position:relative}.bar2 div.pg{position:absolute;left:0;top:0;background:var(--pri)}.pgt{display:block;font-size:12px;color:var(--pri);font-weight:600;margin:0 0 2px}
 .mini{padding:10px 0;border-bottom:.5px solid var(--line)}.mini:last-child{border-bottom:0}
 .mini .mh{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:600;margin-bottom:6px}
 .bols{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
@@ -207,7 +208,7 @@ const SVG = {
   movs:'<svg viewBox="0 0 24 24"><path d="M7 4v16M7 20l-3-3M7 20l3-3"/><path d="M17 20V4M17 4l-3 3M17 4l3 3"/></svg>',
   servicios:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>'};
 const TABS = [['inicio','Inicio'],['movs','Movimientos'],['servicios','Servicios']];
-const EN_SERVICIOS = ['servicios','meta','pagos','resumen','bolsillos'];
+const EN_SERVICIOS = ['servicios','meta','pagos','resumen','bolsillos','reportes'];
 
 const money = new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0});
 const fmt = n => money.format(n || 0);
@@ -287,8 +288,8 @@ function render(){
   const usadas = t => [...new Set([...CATS[t], ...S.movs.filter(x=>x.tipo===t).map(x=>x.cat), ...S.pagos.filter(p=>p.tipo===t).map(p=>p.cat)])].filter(Boolean);
   $('dls').innerHTML = ['ingreso','gasto'].map(t => `<datalist id="dl-${t}">${usadas(t).map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`).join('')
     + `<datalist id="dl-cuentas">${[...new Set([...S.cuentas.map(c=>c.nombre), ...S.bolsillos.map(b=>b.cuenta)])].filter(Boolean).map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`;
-  const back = ['meta','pagos','resumen','bolsillos'].includes(tab) ? `<button class="back" onclick="ir('servicios')">← Servicios</button>` : '';
-  $('app').innerHTML = back + ({inicio:vInicio, meta:vMeta, movs:vMovs, pagos:vPagos, resumen:vResumen, servicios:vServicios, bolsillos:vBolsillos}[tab])();
+  const back = ['meta','pagos','resumen','bolsillos','reportes'].includes(tab) ? `<button class="back" onclick="ir('servicios')">← Servicios</button>` : '';
+  $('app').innerHTML = back + ({inicio:vInicio, meta:vMeta, movs:vMovs, pagos:vPagos, resumen:vResumen, servicios:vServicios, bolsillos:vBolsillos, reportes:vReportes}[tab])();
   campana();
 }
 function nuevo(t){ F.tipo=t; F.cat=''; ir('movs'); setTimeout(()=>$('mMonto')&&$('mMonto').focus(),50); }
@@ -323,7 +324,7 @@ function vInicio(){
   const LB = llenarBolsillos();
   if (S.bolsillos.length) h += `<div class="card"><h2>👛 Mis bolsillos <button class="btn ghost sm" onclick="ir('bolsillos')">Ver todos</button></h2>${
     S.bolsillos.map(b=>{ const v = LB.lleno[b.id], e = estadoB(b, v); return `<div class="mini" onclick="ir('bolsillos')" style="cursor:pointer"><div class="mh"><span>${esc(b.icono)} ${esc(b.nombre)}</span><span class="num">${fmt(v)}</span></div>
-      <div class="bar2 ${e.cls}"><div style="width:${e.pct}%"></div></div><small class="${e.cls==='ok'?'in':'mut'}" style="font-size:12px">${e.txt}</small></div>`; }).join('')}</div>`;
+      ${barraB(b, e)}<small class="${e.cls==='ok'?'in':'mut'}" style="font-size:12px">${e.txt}</small></div>`; }).join('')}</div>`;
   const ult = [...S.movs].sort((a,b)=>b.fecha.localeCompare(a.fecha)||b.id.localeCompare(a.id)).slice(0,5);
   h += `<div class="card"><h2>🕑 Últimos movimientos <button class="btn ghost sm" onclick="ir('movs')">Ver todos</button></h2>${ult.length ? listaMovs(ult) : '<div class="empty">Aún no hay registros.</div>'}</div>`;
   return h;
@@ -711,9 +712,9 @@ function vMeta(){
 const metaB = b => b.resto ? (repartir(S.meta.mensual)[b.id] || 0) : (b.monto || 0);
 // Llena los bolsillos solos con el dinero de las cuentas, en el orden de la lista:
 // 1) los que tienen cuenta toman de esa cuenta, 2) los que no tienen cuenta toman de lo que quede, 3) "lo que sobra" se queda con el resto
-function llenarBolsillos(){
-  // En cascada: todo el dinero de las cuentas llena el 1.º hasta su meta, luego el 2.º, y así; "lo que sobra" va de último
-  let libre = S.cuentas.reduce((a,c) => a + Math.max(0, saldoCuenta(c.id)), 0);
+function llenarBolsillos(m){
+  // En cascada con lo que ENTRÓ en el mes: llena el 1.º hasta su meta, luego el 2.º…; "lo que sobra" va de último. Cada mes empieza en cero
+  let libre = totales(m || hoy().slice(0,7)).i;
   const lleno = {};
   S.bolsillos.forEach(b => { lleno[b.id] = 0; if (!b.resto) { const v = Math.min(metaB(b), libre); lleno[b.id] = v; libre -= v; } });
   const sobra = S.bolsillos.find(b => b.resto);
@@ -725,6 +726,15 @@ function estadoB(b, s){
   if (!m) return {cls:'mut', pct:0, txt:`${fmt(s)} guardado (sin meta)`};
   if (s >= m) return {cls:'ok', pct:100, txt: s > m ? `✅ ¡Lleno! Sobran ${fmt(s-m)}` : '✅ ¡Lleno!'};
   return {cls:'warn', pct:Math.round(s/m*100), txt:`Le faltan ${fmt(m-s)}`};
+}
+// Bolsillo de Gastos: lo que ya pagaste se pinta de otro color encima de la barra (no le resta)
+const esBolPagos = b => /gasto/i.test(b.nombre);
+const pagadoMes = m => S.movs.filter(x=>x.pagoId && x.tipo==='gasto' && x.fecha.startsWith(m)).reduce((a,x)=>a+x.monto,0);
+function barraB(b, e, alto, m){
+  const meta = metaB(b), pag = esBolPagos(b) && meta ? Math.min(pagadoMes(m || hoy().slice(0,7)), meta) : 0;
+  const pp = meta ? Math.min(100, Math.round(pag/meta*100)) : 0;
+  return `<div class="bar2 ${e.cls}"${alto ? ` style="height:${alto}px"` : ''}><div style="width:${e.pct}%"></div>${pag ? `<div class="pg" style="width:${pp}%"></div>` : ''}</div>`
+    + (pag ? `<small class="pgt">💳 Pagado ${fmt(pag)} · por pagar ${fmt(Math.max(0, meta - pag))}</small>` : '');
 }
 function vBolsillos(){
   const LB = llenarBolsillos(), val = b => LB.lleno[b.id] || 0;
@@ -742,12 +752,12 @@ function vBolsillos(){
         <button class="icon" title="Editar" onclick="editarBol('${b.id}')">✏️</button></div>
       ${b.para ? `<div class="para">📝 <b>Para:</b> ${esc(b.para)}</div>` : ''}
       <div class="bs">${fmt(v)} <small>${m ? 'de ' + fmt(m) : ''}</small></div>
-      <div class="bar2 ${e.cls}" style="height:10px"><div style="width:${e.pct}%"></div></div>
+      ${barraB(b, e, 10)}
       <span class="chip ${e.cls}" style="align-self:flex-start;font-size:12px">${e.txt}</span>
     </div>`; }).join('')}
     <button class="bol" style="border:2px dashed var(--card3);background:transparent;box-shadow:none;align-items:center;justify-content:center;cursor:pointer;min-height:160px;font-family:inherit;color:var(--pri);font-weight:600;font-size:15px" onclick="nuevoBol()">➕ Nuevo bolsillo</button>
   </div>
-  <p class="tip">💡 Se llenan <b>solos y en orden</b>: hasta que uno no está lleno, no empieza el siguiente. Usa ▲▼ para cambiar el orden. ${LB.libre ? 'Dinero libre sin bolsillo: <b>' + fmt(LB.libre) + '</b>.' : ''} Ajusta tus saldos en Inicio → ✏️ Ajustar.</p>`;
+  <p class="tip">💡 Se llenan <b>solos y en orden</b> con lo que entra este mes: hasta que uno no está lleno, no empieza el siguiente. Cada mes empiezan en cero. Usa ▲▼ para cambiar el orden. ${LB.libre ? 'Dinero libre sin bolsillo: <b>' + fmt(LB.libre) + '</b>.' : ''} Ajusta tus saldos en Inicio → ✏️ Ajustar.</p>`;
 }
 function ordenBol(id, d){
   const i = S.bolsillos.findIndex(b=>b.id===id), j = i + d;
@@ -782,11 +792,98 @@ function nuevoBol(){
   S.bolsillos.push(b); save(); render(); editarBol(b.id);
 }
 
+/* ---------- Reportes y cierre de mes ---------- */
+const mesAnterior = m => sumarMeses(m+'-01', -1, 1).slice(0,7);
+// Saldo de una cuenta al final de una fecha (para el cierre de cada mes)
+function saldoHasta(id, fin){
+  let s = +cta(id).inicial || 0;
+  S.movs.forEach(m => { if (m.fecha > fin) return;
+    if (m.tipo==='ingreso' && m.cuenta===id) s += m.monto;
+    else if (m.tipo==='gasto' && m.cuenta===id) s -= m.monto;
+    else if (m.tipo==='mover') { if (m.cuenta===id) s -= m.monto; if (m.destino===id) s += m.monto; } });
+  return s;
+}
+function reporteMes(m){
+  const t = totales(m), pag = S.movs.filter(x => x.pagoId && x.tipo==='gasto' && x.fecha.startsWith(m)), g = ganadoMes(m);
+  return {ing:t.i, gas:t.g, bal:t.s, pagado:pag.reduce((a,x)=>a+x.monto,0), pagos:pag, metaDias:g.n, metaGan:g.v,
+    saldo: S.cuentas.reduce((a,c)=>a+saldoHasta(c.id, m+'-31'),0)};
+}
+// Flecha de comparación con el mes anterior (malo=true: subir es malo, como en gastos)
+function delta(a, b, malo){
+  if (!b) return a ? '<small class="mut">primer mes con datos</small>' : '';
+  const d = a - b; if (!d) return '<small class="mut">= igual al mes anterior</small>';
+  const rojo = malo ? d > 0 : d < 0;
+  return `<small class="${rojo?'out':'in'}">${d>0?'▲':'▼'} ${fmt(Math.abs(d))} (${Math.abs(Math.round(d/b*100))}%) vs mes anterior</small>`;
+}
+let repMes = null;
+function vReportes(){
+  const actual = hoy().slice(0,7);
+  const ms = [...new Set(S.movs.map(x=>x.fecha.slice(0,7)).concat(actual))].sort().reverse();
+  if (!repMes || !ms.includes(repMes)) repMes = ms.find(x => x < actual) || ms[0];
+  const r = reporteMes(repMes), p = reporteMes(mesAnterior(repMes)), LB = llenarBolsillos(repMes);
+  const ult = ms.slice(0,12);
+  return `<div class="row"><label>Mes del reporte<select onchange="repMes=this.value;render()">${ms.map(m=>`<option value="${m}" ${m===repMes?'selected':''}>${nombreMes(m)}${m===actual?' (en curso)':''}</option>`).join('')}</select></label></div>
+  <div class="hero"><div class="l">Reporte de ${nombreMes(repMes)}${repMes===actual?' · en curso':' · cerrado'}</div>
+    <div class="big">${fmt(r.bal)}</div>
+    <div class="sub"><span>${r.bal>=0?'✅ Te quedó':'⚠️ Gastaste más de lo que entró'}</span><span>Plata en cuentas al cierre: ${fmt(r.saldo)}</span></div></div>
+  <div class="card"><h2>📊 Resumen y comparación</h2><div class="kp">
+    <div><span>💰 Ganaste</span><b class="in">${fmt(r.ing)}</b><br>${delta(r.ing,p.ing,false)}</div>
+    <div><span>💸 Gastaste</span><b class="out">${fmt(r.gas)}</b><br>${delta(r.gas,p.gas,true)}</div>
+    <div><span>🧾 Pagaste (${r.pagos.length} pagos)</span><b>${fmt(r.pagado)}</b><br>${delta(r.pagado,p.pagado,true)}</div>
+    <div><span>🎯 Meta diaria (${r.metaDias} días)</span><b>${fmt(r.metaGan)}</b><br>${delta(r.metaGan,p.metaGan,false)}</div>
+  </div></div>
+  <div class="card"><h2>🔴 ¿En qué se fue la plata?</h2>${barras('gasto', repMes)}</div>
+  <div class="card"><h2>🧾 Pagos hechos</h2>${r.pagos.length ? listaMovs([...r.pagos].sort((a,b)=>a.fecha.localeCompare(b.fecha))) : '<div class="empty">No marcaste pagos este mes.</div>'}</div>
+  <div class="card"><h2>👛 Bolsillos de ese mes</h2>${S.bolsillos.map(b=>{ const v=LB.lleno[b.id]||0, e=estadoB(b,v); return `<div class="mini"><div class="mh"><span>${esc(b.icono)} ${esc(b.nombre)}</span><span class="num">${fmt(v)}</span></div>${barraB(b, e, 0, repMes)}<small class="${e.cls==='ok'?'in':'mut'}" style="font-size:12px">${e.txt}</small></div>`; }).join('')}</div>
+  <div class="card"><h2>📈 Mes a mes</h2>
+    <table><tr><th>Mes</th><th class="r">Ganó</th><th class="r">Gastó</th><th class="r">Pagó</th><th class="r">Quedó</th></tr>
+    ${ult.map(m=>{ const x = reporteMes(m); return `<tr style="cursor:pointer" onclick="repMes='${m}';render();window.scrollTo(0,0)"><td style="text-transform:capitalize">${nombreMes(m)}</td><td class="r in">${fmt(x.ing)}</td><td class="r out">${fmt(x.gas)}</td><td class="r">${fmt(x.pagado)}</td><td class="r ${x.bal<0?'out':''}"><b>${fmt(x.bal)}</b></td></tr>`; }).join('')}
+    </table><p class="tip">Toca un mes para ver su reporte. Los datos de cada mes quedan guardados.</p></div>`;
+}
+// Al cambiar de mes: muestra el cierre del mes que terminó (todo lo del mes nuevo arranca en cero)
+function revisarCierre(){
+  const m = hoy().slice(0,7);
+  if (!S.mesActivo) { const ult = S.movs.map(x=>x.fecha.slice(0,7)).sort().pop(); S.mesActivo = (ult && ult < m) ? ult : m; save(); }
+  if (S.mesActivo >= m) return;
+  const cerrado = S.mesActivo; S.mesActivo = m; save();
+  const r = reporteMes(cerrado), ah = pasarAhorro(cerrado);
+  $('dlg').innerHTML = `<div class="modal"><h2>📊 ¡Cerró ${nombreMes(cerrado)}!</h2>
+    <p class="mut" style="margin:0 0 12px">Empieza ${nombreMes(m)}: lo ganado, gastado, pagado, la meta y los bolsillos vuelven a cero. Tu plata en las cuentas se queda. El reporte quedó guardado.</p>
+    <div class="kp"><div><span>💰 Ganaste</span><b class="in">${fmt(r.ing)}</b></div><div><span>💸 Gastaste</span><b class="out">${fmt(r.gas)}</b></div>
+      <div><span>🧾 Pagaste</span><b>${fmt(r.pagado)}</b></div><div><span>${r.bal>=0?'✅ Te quedó':'⚠️ Te faltó'}</span><b>${fmt(r.bal)}</b></div></div>
+    ${ah.monto ? `<p class="tip" style="margin:12px 0 0">🐷 Pasé tu ahorro del mes: <b>${fmt(ah.monto)}</b> a <b>${esc(ah.dest.nombre)}</b>. <button class="btn ghost sm" onclick="deshacerAhorro()">↩ Deshacer</button></p>` : ''}
+    <div class="mbtns"><button class="btn big" onclick="repMes='${cerrado}';cerrarDlg();ir('reportes')">Ver reporte completo</button>
+      <button class="btn ghost" onclick="cerrarDlg()">Empezar el mes 💪</button></div></div>`;
+  $('dlg').hidden = false;
+}
+
+// Fin de mes: lo acumulado en el bolsillo de Ahorro se pasa solo a su cuenta (ej. Bancolombia)
+let ultAhorro = [];
+function pasarAhorro(mes){
+  const b = S.bolsillos.find(x => /ahorro/i.test(x.nombre) && x.cuenta);
+  const dest = b && S.cuentas.find(c => c.nombre.toLowerCase() === String(b.cuenta).toLowerCase());
+  if (!dest) return {monto:0};
+  const fin = mes + '-31', yaEntro = Math.max(0, saldoHasta(dest.id, fin) - saldoHasta(dest.id, mesAnterior(mes) + '-31')); // lo que ya llegó a esa cuenta en el mes
+  let falta = Math.max(0, (llenarBolsillos(mes).lleno[b.id] || 0) - yaEntro);
+  const fecha = toStr(new Date(+mes.slice(0,4), +mes.slice(5,7), 0)); // último día del mes
+  ultAhorro = [];
+  S.cuentas.filter(c => c.id !== dest.id).map(c => ({c, s: saldoHasta(c.id, fin)})).sort((x,y) => y.s - x.s).forEach(({c, s}) => {
+    const v = Math.min(falta, Math.max(0, s)); if (!v) return; // sale primero de la cuenta con más plata
+    const id = uid(); ultAhorro.push(id); falta -= v;
+    S.movs.push({id, tipo:'mover', fecha, monto:v, cuenta:c.id, destino:dest.id, cat:'Entre cuentas', nota:'🐷 Ahorro del mes (automático)'});
+  });
+  const monto = S.movs.filter(x => ultAhorro.includes(x.id)).reduce((a,x) => a + x.monto, 0);
+  if (monto) save();
+  return {monto, dest};
+}
+function deshacerAhorro(){ S.movs = S.movs.filter(x => !ultAhorro.includes(x.id)); ultAhorro = []; save(); cerrarDlg(); toast('↩ Ahorro devuelto a su cuenta'); render(); }
+
 /* ---------- Servicios ---------- */
 function vServicios(){
   const prox = [...S.pagos].sort(byFecha)[0];
   const items = [
     ['🎯','Meta diaria','Calendario, bolsillos y mes a mes',"ir('meta')",'#5e5ce6'],
+    ['📑','Reportes del mes','Lo que ganaste, gastaste y pagaste, mes a mes',"repMes=null;ir('reportes')",'#007aff'],
     ['👛','Bolsillos','Llénalos y mira cuánto les falta',"ir('bolsillos')",'#34c759'],
     ['📅','Pagos y fechas', prox ? `Próximo: ${esc(prox.nombre)}` : 'Agrega tus pagos y te aviso',"ir('pagos')",'#ff3b30'],
     ['📊','Resumen','En qué gastas y cómo vas',"ir('resumen')",'#34c759'],
@@ -900,13 +997,14 @@ function notificar(u){
   } catch(e){}
 }
 setInterval(() => {
-  if (diaActual !== hoy()) { diaActual = hoy(); render(); }
+  if (diaActual !== hoy()) { diaActual = hoy(); revisarCierre(); render(); }
   mostrarAlertas(false);
 }, 30*60*1000);
 document.addEventListener('keydown', e => { if (e.key==='Escape') cerrarDlg(); });
 
 render();
 mostrarAlertas(false);
+revisarCierre();
 // Funciona sin internet: guarda la app en el celular
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
