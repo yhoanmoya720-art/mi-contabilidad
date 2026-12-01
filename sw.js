@@ -1,5 +1,5 @@
 // Guarda la app para usarla sin internet. Cambia VERSION en cada actualización.
-const VERSION = 'mi-conta-v3';
+const VERSION = 'mi-conta-v4';
 const ARCHIVOS = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARCHIVOS))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

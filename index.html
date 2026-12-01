@@ -155,7 +155,7 @@ td.r,th.r{text-align:right}
 .mbtns{display:grid;gap:8px;margin-top:14px}
 .chip.ok{background:rgba(52,199,89,.14);color:var(--in)}
 .bar2.ok div{background:var(--in)}.bar2.warn div{background:var(--warn)}.bar2.mut div{background:var(--card3)}
-.bar2{position:relative}.bar2 div.pg{position:absolute;left:0;top:0;background:var(--pri)}.pgt{display:block;font-size:12px;color:var(--pri);font-weight:600;margin:0 0 2px}
+.bar2{position:relative}.bar2 div.pg{position:absolute;left:0;top:0;background:var(--pri)}.pgt{display:block;font-size:12px;color:var(--pri);font-weight:600;margin:0 0 2px}.bar2 div.pg.debe{background:var(--out)}.pgt.debe{color:var(--out)}
 .mini{padding:10px 0;border-bottom:.5px solid var(--line)}.mini:last-child{border-bottom:0}
 .mini .mh{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:600;margin-bottom:6px}
 .bols{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
@@ -733,8 +733,13 @@ const pagadoMes = m => S.movs.filter(x=>x.pagoId && x.tipo==='gasto' && x.fecha.
 function barraB(b, e, alto, m){
   const meta = metaB(b), pag = esBolPagos(b) && meta ? Math.min(pagadoMes(m || hoy().slice(0,7)), meta) : 0;
   const pp = meta ? Math.min(100, Math.round(pag/meta*100)) : 0;
-  return `<div class="bar2 ${e.cls}"${alto ? ` style="height:${alto}px"` : ''}><div style="width:${e.pct}%"></div>${pag ? `<div class="pg" style="width:${pp}%"></div>` : ''}</div>`
-    + (pag ? `<small class="pgt">💳 Pagado ${fmt(pag)} · por pagar ${fmt(Math.max(0, meta - pag))}</small>` : '');
+  // Si pagaste más de lo que ha entrado al bolsillo, se pagó con plata de antes: este mes hay que reponerla
+  const mes = m || hoy().slice(0,7), lleno = llenarBolsillos(mes).lleno[b.id] || 0, debe = Math.max(0, pag - lleno);
+  const de = [...new Set(S.movs.filter(x=>x.pagoId && x.tipo==='gasto' && x.fecha.startsWith(mes)).map(x=>cta(x.cuenta).nombre))].join(' y ');
+  const txt = debe ? `⚠️ Pagaste ${fmt(pag)} con plata de antes (${esc(de)}). Debes reponer ${fmt(debe)} · por pagar ${fmt(Math.max(0, meta - pag))}`
+    : `💳 Pagado ${fmt(pag)} · por pagar ${fmt(Math.max(0, meta - pag))}`;
+  return `<div class="bar2 ${e.cls}"${alto ? ` style="height:${alto}px"` : ''}><div style="width:${e.pct}%"></div>${pag ? `<div class="pg${debe ? ' debe' : ''}" style="width:${pp}%"></div>` : ''}</div>`
+    + (pag ? `<small class="pgt${debe ? ' debe' : ''}">${txt}</small>` : '');
 }
 function vBolsillos(){
   const LB = llenarBolsillos(), val = b => LB.lleno[b.id] || 0;
