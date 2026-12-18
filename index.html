@@ -276,6 +276,7 @@ function saldoCuenta(id){
     if (m.tipo==='ingreso' && m.cuenta===id) s += m.monto;
     else if (m.tipo==='gasto' && m.cuenta===id) s -= m.monto;
     else if (m.tipo==='mover') { if (m.cuenta===id) s -= m.monto; if (m.destino===id) s += m.monto; }
+    else if (m.tipo==='ajuste' && m.cuenta===id) s += m.monto;
   });
   return s;
 }
@@ -311,7 +312,7 @@ function vInicio(){
       <button class="act" onclick="nuevo('mover')"><span>⇄</span>Mover</button>
     </div>
   </div>`;
-  h += `<div class="card"><h2>💼 ¿Dónde está mi dinero? <button class="btn ghost sm" onclick="editCtas=!editCtas;render()">${editCtas?'✓ Listo':'✏️ Ajustar'}</button></h2>
+  h += `<div class="card"><h2>💼 ¿Dónde está mi dinero? <span><button class="btn sm" onclick="cuadrarModal()">🎯 Cuadrar</button> <button class="btn ghost sm" onclick="editCtas=!editCtas;render()">${editCtas?'✓ Listo':'✏️ Ajustar'}</button></span></h2>
     ${editCtas ? editorCuentas() : `<div class="ctas">${S.cuentas.map(c=>{const s=saldoCuenta(c.id);return `<div class="cta"><div class="ci">${esc(c.icono)}</div><div class="cn">${esc(c.nombre)}</div><div class="kv ${s<0?'out':''}">${fmt(s)}</div></div>`}).join('')}</div>
     <div class="total"><span>Total en todas tus cuentas</span><span class="num">${fmt(S.cuentas.reduce((a,c)=>a+saldoCuenta(c.id),0))}</span></div>`}
   </div>`;
@@ -328,6 +329,28 @@ function vInicio(){
   const ult = [...S.movs].sort((a,b)=>b.fecha.localeCompare(a.fecha)||b.id.localeCompare(a.id)).slice(0,5);
   h += `<div class="card"><h2>🕑 Últimos movimientos <button class="btn ghost sm" onclick="ir('movs')">Ver todos</button></h2>${ult.length ? listaMovs(ult) : '<div class="empty">Aún no hay registros.</div>'}</div>`;
   return h;
+}
+// Cuadrar: escribes lo que DE VERDAD tienes hoy y la app registra la diferencia (sin borrar nada del historial)
+function cuadrarModal(){
+  $('dlg').innerHTML = `<div class="modal"><h2>🎯 Cuadrar con lo que tengo</h2>
+    <p class="mut" style="margin:0 0 12px">Escribe cuánto tienes <b>hoy de verdad</b> en cada cuenta. La diferencia se registra sola.</p>
+    ${S.cuentas.map(c => `<label style="margin-top:8px">${esc(c.icono)} ${esc(c.nombre)} <small class="mut">(la app dice ${fmt(saldoCuenta(c.id))})</small>
+      <input ${NUM} class="cqV" data-id="${c.id}" value="${verMonto(Math.max(0, saldoCuenta(c.id)))}"></label>`).join('')}
+    <label style="margin-top:12px">💸 Si falta plata, ¿en qué se fue?<input id="cqCat" value="Viaje" placeholder="Ej: Viaje"></label>
+    <div class="mbtns"><button class="btn big" onclick="guardarCuadre()">Cuadrar</button><button class="btn ghost" onclick="cerrarDlg()">Cancelar</button></div></div>`;
+  $('dlg').hidden = false;
+}
+function guardarCuadre(){
+  const cat = $('cqCat').value.trim() || 'Ajuste de saldo', fecha = hoy();
+  let n = 0;
+  document.querySelectorAll('.cqV').forEach(inp => {
+    const id = inp.dataset.id, real = parseMonto(inp.value), dif = real - saldoCuenta(id);
+    if (!dif) return; n++;
+    // Falta plata → gasto (sale en el reporte del mes). Sobra plata → ajuste (no cuenta como ingreso ni llena bolsillos)
+    S.movs.push(dif < 0 ? {id:uid(), tipo:'gasto', fecha, monto:-dif, cuenta:id, cat, nota:'Cuadre de saldo'}
+                        : {id:uid(), tipo:'ajuste', fecha, monto:dif, cuenta:id, cat:'Ajuste de saldo', nota:'Cuadre de saldo'});
+  });
+  if (n) save(); cerrarDlg(); toast(n ? '✅ Saldos cuadrados' : '👌 Ya estaba cuadrado'); render();
 }
 function editorCuentas(){
   return `<p class="tip" style="margin-top:0">Escribe cuánto tenías en cada cuenta <b>antes</b> de empezar a usar la app.</p>
@@ -413,7 +436,7 @@ function borrarMov(id){
 }
 function listaMovs(list){
   return list.map(x => {
-    const mv = x.tipo==='mover', ing = x.tipo==='ingreso';
+    const mv = x.tipo==='mover', ing = x.tipo==='ingreso' || x.tipo==='ajuste';
     const ic = mv ? '⇄' : ing ? '↓' : '↑';
     const titulo = mv ? `${esc(cta(x.cuenta).nombre)} → ${esc(cta(x.destino).nombre)}` : esc(x.cat);
     const sub = parse(x.fecha).toLocaleDateString('es-CO',{day:'numeric',month:'short'}) + (mv ? '' : ' · ' + esc(cta(x.cuenta).icono) + ' ' + esc(cta(x.cuenta).nombre)) + (x.nota ? ' · ' + esc(x.nota) : '');
@@ -805,7 +828,8 @@ function saldoHasta(id, fin){
   S.movs.forEach(m => { if (m.fecha > fin) return;
     if (m.tipo==='ingreso' && m.cuenta===id) s += m.monto;
     else if (m.tipo==='gasto' && m.cuenta===id) s -= m.monto;
-    else if (m.tipo==='mover') { if (m.cuenta===id) s -= m.monto; if (m.destino===id) s += m.monto; } });
+    else if (m.tipo==='mover') { if (m.cuenta===id) s -= m.monto; if (m.destino===id) s += m.monto; }
+    else if (m.tipo==='ajuste' && m.cuenta===id) s += m.monto; });
   return s;
 }
 function reporteMes(m){
