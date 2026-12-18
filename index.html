@@ -303,10 +303,13 @@ function vInicio(){
   let h = '';
   if ((S.movs.length || S.pagos.length) && (!S.lastBackup || dias(S.lastBackup) < -7))
     h += `<div class="alert warn">💾 Llevas más de 7 días sin respaldo. <button class="btn sm" onclick="exportar()">Hacer respaldo</button></div>`;
+  // Lo que traías del mes pasado (saldo de tus cuentas al cerrar) + lo que entró − lo que salió = lo que te queda
+  const traias = S.cuentas.reduce((a,c) => a + saldoHasta(c.id, mesAnterior(m) + '-31'), 0);
+  const queda = S.cuentas.reduce((a,c) => a + saldoHasta(c.id, m + '-31'), 0);
   h += `<div class="hero">
     <div class="l">Te queda en ${nombreMes(m)}</div>
-    <div class="big">${fmt(t.s)}</div>
-    <div class="sub"><span>↓ Entró ${fmt(t.i)}</span><span>↑ Salió ${fmt(t.g)}</span></div>
+    <div class="big">${fmt(queda)}</div>
+    <div class="sub"><span>💼 Traías ${fmt(traias)}</span><span>↓ Entró ${fmt(t.i)}</span><span>↑ Salió ${fmt(t.g)}</span></div>
     <div class="acts">
       <button class="act" onclick="nuevo('ingreso')"><span>↓</span>Ingreso</button>
       <button class="act" onclick="nuevo('gasto')"><span>↑</span>Gasto</button>
