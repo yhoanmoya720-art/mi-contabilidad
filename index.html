@@ -180,6 +180,7 @@ body{padding-bottom:calc(92px + env(safe-area-inset-bottom));-webkit-tap-highlig
 <header>
   <div><h1>Hola 👋</h1><small id="hoyTxt"></small></div>
   <div>
+    <button class="hbtn" onclick="actualizarApp()" title="Actualizar la app">🔄</button>
     <button class="hbtn" id="campana" onclick="mostrarAlertas(true)" title="Alertas de pago">🔔</button>
     <input type="file" id="fileImp" accept=".json" hidden onchange="importar(this)">
   </div>
@@ -351,6 +352,12 @@ function guardarCuadre(){
                         : {id:uid(), tipo:'ajuste', fecha, monto:dif, cuenta:id, cat:'Ajuste de saldo', nota:'Cuadre de saldo'});
   });
   if (n) save(); cerrarDlg(); toast(n ? '✅ Saldos cuadrados' : '👌 Ya estaba cuadrado'); render();
+}
+// Recarga la app (en el celular también busca la versión nueva). Tus datos no se pierden
+function actualizarApp(){
+  toast('🔄 Actualizando…');
+  const sw = navigator.serviceWorker;
+  (sw ? sw.getRegistration().then(r => r && r.update()).catch(() => {}) : Promise.resolve()).finally(() => location.reload());
 }
 function editorCuentas(){
   return `<p class="tip" style="margin-top:0">Escribe cuánto tenías en cada cuenta <b>antes</b> de empezar a usar la app.</p>
