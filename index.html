@@ -310,8 +310,12 @@ function ir(t){ tab=t; render(); window.scrollTo(0,0); }
 function vInicio(){
   const m = hoy().slice(0,7), t = totales(m);
   let h = '';
-  if ((S.movs.length || S.pagos.length) && (!S.lastBackup || dias(S.lastBackup) < -7))
-    h += `<div class="alert warn">💾 Llevas más de 7 días sin respaldo. <button class="btn sm" onclick="exportar()">Hacer respaldo</button></div>`;
+  // Respaldo: aviso fijo con la fecha del último (rojo si pasan más de 7 días, no se quita hasta hacer uno)
+  if (S.movs.length || S.pagos.length) {
+    const d = S.lastBackup ? -dias(S.lastBackup) : null, viejo = d === null || d > 7;
+    h += `<div class="alert ${viejo ? 'warn' : ''}" style="${viejo ? '' : 'background:var(--card);color:var(--mut)'}">💾 ${S.lastBackup ? `Último respaldo: <b>${fechaLarga(S.lastBackup)}</b> (${d === 0 ? 'hoy' : 'hace ' + d + ' días'})` : '<b>Nunca has hecho respaldo</b>'}${viejo ? '. Si se borra el navegador, pierdes lo que no esté respaldado.' : ''}
+      ${viejo ? '<button class="btn sm" onclick="exportar()">Hacer respaldo ahora</button>' : ''}</div>`;
+  }
   // Lo que traías del mes pasado (saldo de tus cuentas al cerrar) + lo que entró − lo que salió = lo que te queda
   const traias = S.cuentas.reduce((a,c) => a + saldoHasta(c.id, mesAnterior(m) + '-31'), 0);
   const queda = S.cuentas.reduce((a,c) => a + saldoHasta(c.id, m + '-31'), 0);
@@ -442,6 +446,7 @@ function guardarMov(){
     toast(`⇄ Movido a ${cta(F.destino).nombre}`);
   } else {
     const cat = (F.cat || '').trim() || (F.tipo==='ingreso'?'Otros ingresos':'Otros gastos');
+    if (F.tipo==='ingreso' && S.meta.dias[fecha] && !confirm(`⚠️ Ese día ya registraste la meta diaria (${fmt(S.meta.dias[fecha])}).\n\nSi es la MISMA plata, no la guardes otra vez o se contará doble.\n¿Es plata distinta y la guardo?`)) return;
     S.movs.push({id:uid(), tipo:F.tipo, fecha, monto, cuenta:F.cuenta, cat, nota});
     toast('✅ ' + (F.tipo==='ingreso'?'Ingreso':'Gasto') + ' guardado');
   }
@@ -468,11 +473,11 @@ function editarMov(id){
            : `<label>Categoría<input id="xK" value="${esc(x.cat)}" list="xKs" ${meta?'disabled':''}><datalist id="xKs">${cats.map(c=>`<option value="${esc(c)}">`).join('')}</datalist></label>`}
     </div>
     <label style="margin-top:10px">Nota<input id="xN" value="${esc(x.nota||'')}"></label>
-    <div class="mbtns"><button class="btn big" onclick="guardarMov('${id}')">Guardar cambios</button>
+    <div class="mbtns"><button class="btn big" onclick="guardarMovEd('${id}')">Guardar cambios</button>
       <button class="btn ghost" onclick="cerrarDlg()">Cancelar</button></div></div>`;
   $('dlg').hidden = false;
 }
-function guardarMov(id){
+function guardarMovEd(id){
   const x = S.movs.find(m=>m.id===id); if (!x) return;
   const monto = parseMonto($('xM').value), fecha = $('xF').value;
   if (!(monto > 0) || !fecha) { toast('✋ Revisa el monto y la fecha'); return; }
@@ -663,6 +668,8 @@ function ganadoMes(m){
 }
 function setDia(f, monto){
   const id = 'meta-' + f;
+  const otros = S.movs.filter(x => x.tipo==='ingreso' && x.fecha===f && !x.id.startsWith('meta-')).reduce((a,x)=>a+x.monto,0);
+  if (monto > 0 && otros && !confirm(`⚠️ Ese día ya tienes otros ingresos por ${fmt(otros)}.\n\nSi es la MISMA plata, no la registres también como meta o se contará doble.\n¿Guardo la meta igual?`)) return;
   S.movs = S.movs.filter(x=>x.id!==id);
   if (monto > 0) {
     S.meta.dias[f] = monto;
