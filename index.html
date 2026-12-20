@@ -242,9 +242,18 @@ function load(){
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.movs)) return s; } catch(e){}
   return {movs:[], pagos:[], lastBackup:null};
 }
+// Guarda tus datos y conserva las últimas 5 versiones (para poder deshacer)
+const KEY_HIST = 'miContabilidad_historial';
+let sinArchivar = false;
 function save(){
-  try { localStorage.setItem(KEY, JSON.stringify(S)); }
-  catch(e){ alert('No se pudo guardar en este navegador. Haz un respaldo (💾).'); }
+  try {
+    const prev = localStorage.getItem(KEY), nuevo = JSON.stringify(S);
+    if (prev && prev !== nuevo && !sinArchivar) {
+      let h = []; try { h = JSON.parse(localStorage.getItem(KEY_HIST)) || []; } catch(e) {}
+      if (h[0] !== prev) { h.unshift(prev); h.length = Math.min(h.length, 5); localStorage.setItem(KEY_HIST, JSON.stringify(h)); }
+    }
+    localStorage.setItem(KEY, nuevo);
+  } catch(e){ alert('No se pudo guardar en este navegador. Haz un respaldo (💾).'); }
 }
 function migrar(){
   if (!Array.isArray(S.pagos)) S.pagos = [];
@@ -930,6 +939,7 @@ function vServicios(){
     ['🔔','Alertas','Ver pagos de hoy y mañana',"mostrarAlertas(true)",'#ff9500'],
     ['💾','Hacer respaldo','Guarda una copia de tus datos',"exportar()",'#8e8e93'],
     ['📂','Restaurar respaldo','Carga una copia guardada',"$('fileImp').click()",'#8e8e93'],
+    ['↩','Deshacer el último cambio','Vuelve atrás si borraste o cargaste algo por error',"deshacer()",'#ff9500'],
     ['📈','Pasar a Excel','Descarga tus movimientos',"exportarCSV()",'#8e8e93']];
   return `<h2 style="margin:4px 0 14px;font-size:20px">Servicios</h2><div class="svc">${items.map(([i,t,d,fn,c])=>
     `<button onclick="${fn}"><span class="si" style="background:${c}22;color:${c}">${i}</span><b>${t}</b><small>${d}</small></button>`).join('')}</div>`;
@@ -977,12 +987,32 @@ function importar(inp){
     try {
       const d = JSON.parse(r.result);
       if (!Array.isArray(d.movs)) throw 0;
-      if (!confirm('Esto reemplaza los datos actuales por los del respaldo. ¿Continuar?')) return;
+      // Muestra de cuándo es el respaldo y cuánto trae, comparado con lo que tienes hoy
+      const ultFecha = movs => movs.map(x=>x.fecha).sort().pop() || '—';
+      const msg = `📂 Vas a cargar un respaldo:\n\n` +
+        `• Hecho el: ${d.lastBackup || 'sin fecha'}\n• Trae ${d.movs.length} movimientos (el último del ${ultFecha(d.movs)})\n\n` +
+        `Hoy tienes ${S.movs.length} movimientos (el último del ${ultFecha(S.movs)}).\n\n` +
+        (d.movs.length < S.movs.length ? '⚠️ ¡OJO! El respaldo trae MENOS movimientos que los que tienes ahora.\n\n' : '') +
+        'Esto REEMPLAZA tus datos actuales. Si te equivocas, usa "↩ Deshacer" en Servicios. ¿Continuar?';
+      if (!confirm(msg)) return;
       S = d; migrar(); save(); toast('📂 Respaldo cargado'); render();
     } catch(e) { alert('Ese archivo no es un respaldo válido de Mi Contabilidad.'); }
-    inp.value = '';
+    finally { inp.value = ''; }
   };
   r.readAsText(f);
+}
+// Vuelve a tus datos como estaban antes del último cambio guardado
+function deshacer(){
+  try {
+    const h = JSON.parse(localStorage.getItem(KEY_HIST) || '[]');
+    if (!h.length) { toast('No hay cambios para deshacer'); return; }
+    if (!confirm(`Esto devuelve tus datos a como estaban antes del último cambio.\n(Quedan ${h.length} versiones guardadas). ¿Continuar?`)) return;
+    const d = JSON.parse(h.shift());
+    if (!Array.isArray(d.movs)) throw 0;
+    localStorage.setItem(KEY_HIST, JSON.stringify(h));
+    sinArchivar = true; S = d; migrar(); save(); sinArchivar = false;
+    toast('↩ Cambio deshecho'); render();
+  } catch(e){ sinArchivar = false; alert('No se pudo deshacer.'); }
 }
 function exportarCSV(){
   // Comillas seguras y apóstrofo si empieza con = + - @ (para que Excel no lo ejecute como fórmula)
