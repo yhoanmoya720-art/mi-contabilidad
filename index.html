@@ -453,6 +453,36 @@ function borrarMov(id){
   if (id.startsWith('meta-')) delete S.meta.dias[id.slice(5)];
   S.movs = S.movs.filter(x=>x.id!==id); save(); toast('🗑 Eliminado'); render();
 }
+// Editar un movimiento sin borrarlo: cambia monto, fecha, cuenta, categoría y nota del mismo registro
+function editarMov(id){
+  const x = S.movs.find(m=>m.id===id); if (!x) return;
+  const mv = x.tipo==='mover', meta = id.startsWith('meta-');
+  const opts = sel => S.cuentas.map(c=>`<option value="${c.id}" ${sel===c.id?'selected':''}>${esc(c.icono)} ${esc(c.nombre)}</option>`).join('');
+  const cats = [...new Set(S.movs.filter(m=>m.tipo===x.tipo).map(m=>m.cat).filter(Boolean))];
+  $('dlg').innerHTML = `<div class="modal"><h2>✏️ Editar movimiento</h2>
+    <div class="form" style="grid-template-columns:1fr 1fr;margin-top:12px">
+      <label>Monto ($)<input id="xM" ${NUM} value="${verMonto(x.monto)}"></label>
+      <label>Fecha<input id="xF" type="date" value="${x.fecha}" ${meta?'disabled title="La fecha de la meta diaria se cambia en el calendario"':''}></label>
+      <label>${mv?'Sale de':'Cuenta'}<select id="xC">${opts(x.cuenta)}</select></label>
+      ${mv ? `<label>Entra a<select id="xD">${opts(x.destino)}</select></label>`
+           : `<label>Categoría<input id="xK" value="${esc(x.cat)}" list="xKs" ${meta?'disabled':''}><datalist id="xKs">${cats.map(c=>`<option value="${esc(c)}">`).join('')}</datalist></label>`}
+    </div>
+    <label style="margin-top:10px">Nota<input id="xN" value="${esc(x.nota||'')}"></label>
+    <div class="mbtns"><button class="btn big" onclick="guardarMov('${id}')">Guardar cambios</button>
+      <button class="btn ghost" onclick="cerrarDlg()">Cancelar</button></div></div>`;
+  $('dlg').hidden = false;
+}
+function guardarMov(id){
+  const x = S.movs.find(m=>m.id===id); if (!x) return;
+  const monto = parseMonto($('xM').value), fecha = $('xF').value;
+  if (!(monto > 0) || !fecha) { toast('✋ Revisa el monto y la fecha'); return; }
+  if (x.tipo==='mover' && $('xD').value === $('xC').value) { toast('✋ Elige dos cuentas distintas'); return; }
+  Object.assign(x, {monto, fecha, cuenta:$('xC').value, nota:$('xN').value.trim()});
+  if (x.tipo==='mover') x.destino = $('xD').value;
+  else if (!id.startsWith('meta-')) x.cat = $('xK').value.trim() || x.cat;
+  if (id.startsWith('meta-')) S.meta.dias[id.slice(5)] = monto; // la meta diaria queda igual al movimiento
+  save(); cerrarDlg(); toast('✅ Movimiento actualizado'); render();
+}
 function listaMovs(list){
   return list.map(x => {
     const mv = x.tipo==='mover', ing = x.tipo==='ingreso' || x.tipo==='ajuste';
@@ -462,7 +492,7 @@ function listaMovs(list){
     return `<div class="mvrow"><div class="ico ${mv?'mv':ing?'in':'out'}">${ic}</div>
       <div><b>${titulo}</b><small>${sub}</small></div>
       <div class="pm ${mv?'mv':ing?'in':'out'}">${mv?'':ing?'+ ':'− '}${fmt(x.monto)}</div>
-      <button class="icon" title="Eliminar" onclick="borrarMov('${x.id}')">🗑</button></div>`;
+      <span style="white-space:nowrap"><button class="icon" title="Editar" onclick="editarMov('${x.id}')">✏️</button><button class="icon" title="Eliminar" onclick="borrarMov('${x.id}')">🗑</button></span></div>`;
   }).join('');
 }
 function vMovs(){
@@ -1018,8 +1048,13 @@ function exportarCSV(){
   // Comillas seguras y apóstrofo si empieza con = + - @ (para que Excel no lo ejecute como fórmula)
   const q = s => { let t = String(s ?? ''); if (typeof s === 'string' && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g,'""') + '"'; };
   const filas = [['Fecha','Tipo','Cuenta','Hacia','Categoría','Nota','Monto']];
-  [...S.movs].sort((a,b)=>a.fecha.localeCompare(b.fecha)).forEach(x => filas.push([x.fecha, x.tipo, cta(x.cuenta).nombre,
-    x.tipo==='mover'?cta(x.destino).nombre:'', x.cat, x.nota, x.tipo==='gasto'?-x.monto:x.monto]));
+  // Los traspasos van en dos filas (sale de una cuenta, entra a la otra): así la columna Monto suma la plata real
+  [...S.movs].sort((a,b)=>a.fecha.localeCompare(b.fecha)).forEach(x => {
+    if (x.tipo === 'mover') {
+      filas.push([x.fecha, 'traspaso_sale', cta(x.cuenta).nombre, cta(x.destino).nombre, x.cat, x.nota, -x.monto]);
+      filas.push([x.fecha, 'traspaso_entra', cta(x.destino).nombre, cta(x.cuenta).nombre, x.cat, x.nota, x.monto]);
+    } else filas.push([x.fecha, x.tipo, cta(x.cuenta).nombre, '', x.cat, x.nota, x.tipo==='gasto' ? -x.monto : x.monto]);
+  });
   descargar('mi-contabilidad-'+hoy()+'.csv', '﻿' + filas.map(f=>f.map(q).join(';')).join('\r\n'), 'text/csv');
   toast('📊 Archivo para Excel descargado');
 }
